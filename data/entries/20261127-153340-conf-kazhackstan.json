@@ -1,0 +1,12 @@
+{
+  "type": "conference",
+  "name": "KazHackstan",
+  "url": "https://kazhackstan.com/",
+  "location": "Astana, Kazakhstan",
+  "travel": "Yes",
+  "con_start": "2027-09-27",
+  "cfp_open": "2027-04-01",
+  "cfp_close": "2027-04-27",
+  "note": "Amanda told us about this one",
+  "added": "2026-11-27"
+}
