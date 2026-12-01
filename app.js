@@ -196,6 +196,28 @@
   }
 
   /* ---------- scoring ---------- */
+  // What I've sent to the edition starting on `start`. Matches on the conference date when
+  // the row has one, otherwise on a submission date in the year leading up to it.
+  function editionInfo(start, hist) {
+    if (!start) return { subs: [], cls: 'none', label: 'Not yet' };
+    const subs = hist.filter(s => {
+      const cd = parseISO(s.con_date), sd = parseISO(s.submitted);
+      if (cd) return Math.abs(days(cd, start)) < 75;
+      if (s.status === 'Submitted') return true;
+      return sd && sd <= start && days(sd, start) < 400;
+    });
+    const n = subs.length;
+    if (!n) return { subs, cls: 'none', label: 'Not yet' };
+    const acc = subs.filter(s => s.status === 'Accepted').length;
+    const pend = subs.filter(s => s.status === 'Submitted').length;
+    const talks = `${n} talk${n > 1 ? 's' : ''}`;
+    if (acc) return { subs, cls: 'acc', label: `Accepted${n > 1 ? ` (${acc} of ${n})` : ''}` };
+    if (pend) return { subs, cls: 'pend', label: `Submitted ${talks}${pend < n ? `, ${pend} pending` : ''}` };
+    if (subs.every(s => s.status === 'Denied')) return { subs, cls: 'den', label: `Denied (${talks})` };
+    return { subs, cls: 'none-resp', label: `Submitted ${talks}, no reply` };
+  }
+  const editionPill = e => `<span class="ed ed-${e.cls}">${e.cls === 'none' ? '' : e.cls === 'acc' ? '✓ ' : e.cls === 'den' ? '✕ ' : '● '}${esc(e.label)}</span>`;
+
   function buildRecs(confs, subsByKey, talks) {
     // Talks I'm actively shopping: sent 3+ times, most recently within the last year.
     const recentTalks = talks.filter(t => t.n >= 3 && t.last && days(t.last, TODAY) < 365 && t.talk !== '(untitled)');
@@ -206,12 +228,8 @@
       if (st.state === 'closed' || st.state === 'unknown') continue;
       if (st.state === 'upcoming' && st.opensIn > 90) continue;
       const hist = subsByKey.get(c.key) || [];
-      // Already have something in for this edition?
-      const thisCycle = hist.filter(s => {
-        const cd = parseISO(s.con_date);
-        return s.status === 'Submitted' || (cd && Math.abs(days(cd, c.con.start)) < 75);
-      });
-      if (thisCycle.length) continue;
+      // Already have something in for this edition? Kept, but hidden unless asked for.
+      const edition = editionInfo(c.con.start, hist);
 
       let score = 0; const why = [];
       if (st.state === 'open') {
@@ -239,7 +257,7 @@
         .filter(t => !triedHere.has(t.talk))
         .sort((a, b) => b.smoothed - a.smoothed || b.last - a.last)
         .slice(0, 2);
-      recs.push({ c, st, score: Math.round(score), why, hist, acc, den, suggest });
+      recs.push({ c, st, score: Math.round(score), why, hist, acc, den, suggest, edition, applied: edition.subs.length > 0 });
     }
     return recs.sort((a, b) => b.score - a.score);
   }
@@ -270,14 +288,16 @@
     const acc = subs.filter(s => s.status === 'Accepted').length;
     const decided = subs.filter(s => s.status === 'Accepted' || s.status === 'Denied').length;
     const pending = subs.filter(s => s.status === 'Submitted').length;
-    const spoken = new Set(subs.filter(s => s.status === 'Accepted').map(s => confKey(s.conference))).size;
+    const y = yearStats(subs);
+    const spoken = y.reduce((n, r) => n + r.spoken.length, 0);
+    const booked = y.reduce((n, r) => n + r.booked.length, 0);
     const yr = TODAY.getFullYear();
     const thisYear = subs.filter(s => (s.submitted || '').startsWith(String(yr)));
-    const openNow = recs.filter(r => r.st.state === 'open').length;
+    const openNow = recs.filter(r => r.st.state === 'open' && !r.applied).length;
     const k = [
       ['Submissions', subs.length, `${thisYear.length} in ${yr}`],
       ['Accepted', acc, `${Math.round(acc / decided * 100)}% of decided`],
-      ['Conferences spoken at', spoken, 'unique events'],
+      ['Conferences spoken at', spoken, booked ? `+${booked} coming up` : 'events so far'],
       ['Awaiting reply', pending, 'marked Submitted'],
       ['CFPs to hit now', openNow, 'open, not yet applied'],
     ];
@@ -326,7 +346,8 @@
 
   function renderRecs(allRecs) {
     const onlyTravel = $('#fTravel').checked, onlyMw = $('#fMidwest').checked, onlyOpen = $('#fOpen').checked;
-    const recs = allRecs.filter(r =>
+    const showApplied = $('#fApplied').checked;
+    const recs = allRecs.filter(r => (showApplied || !r.applied) &&
       (!onlyTravel || /^yes/i.test(r.c.travel)) && (!onlyMw || r.c.section === 'midwest') && (!onlyOpen || r.st.state === 'open'));
     renderGantt(recs);
     if (!recs.length) { $('#recs').innerHTML = '<p class="empty">No conferences match these filters right now.</p>'; return; }
@@ -341,6 +362,7 @@
           <span class="score" title="Recommendation score">${r.score}</span>
         </div>
         <div class="meta">${esc(c.location)} · ${fmt(c.con.start)}${c.estimated ? ' (est.)' : ''} · Travel: ${esc(c.travel || '?')}</div>
+        <div>This edition: ${editionPill(r.edition)}</div>
         <div class="deadline ${soon ? 'soon' : ''}">${esc(r.st.text)}${r.c.cfpEstimated ? ' (est.)' : ''}
           <span class="note">· CFP ${r.c.cfp.start ? (r.c.cfp.startGuessed ? '~' : '') + fmt(r.c.cfp.start, false) : '?'} – ${r.c.cfp.end ? fmt(r.c.cfp.end) : '?'}</span></div>
         <div class="chips">${r.why.map(w => `<span class="chip ${w.gold ? 'gold' : ''}">${esc(w.t)}</span>`).join('')}</div>
@@ -356,6 +378,62 @@
     if (more) more.addEventListener('click', () => { showAllRecs = !showAllRecs; renderRecs(allRecs); });
   }
   let showAllRecs = false;
+
+  // Grouped by the year the conference happens (falls back to submission year).
+  function yearStats(subs) {
+    const by = new Map();
+    for (const s of subs) {
+      const d = parseISO(s.con_date) || parseISO(s.submitted);
+      if (!d) continue;
+      const y = d.getFullYear();
+      const r = by.get(y) || { year: y, n: 0, acc: 0, den: 0, pend: 0, confs: new Map() };
+      r.n++;
+      if (s.status === 'Accepted') r.acc++; else if (s.status === 'Denied') r.den++; else if (s.status === 'Submitted') r.pend++;
+      const k = confKey(s.conference);
+      if (k && k !== 'unnamed') {
+        const c = r.confs.get(k) || { name: s.conference, acc: false, decided: false, past: true, date: d };
+        if (s.status === 'Accepted') { c.acc = true; c.name = s.conference; }
+        if (s.status === 'Accepted' || s.status === 'Denied') c.decided = true;
+        c.past = d < TODAY; c.date = d;
+        r.confs.set(k, c);
+      }
+      by.set(y, r);
+    }
+    return [...by.values()].sort((a, b) => b.year - a.year).map(r => {
+      const cs = [...r.confs.values()];
+      const decidedC = cs.filter(c => c.decided);
+      const accC = cs.filter(c => c.acc);
+      return {
+        ...r, applied: cs.length,
+        talkRate: r.acc + r.den ? r.acc / (r.acc + r.den) : null,
+        confRate: decidedC.length ? accC.length / decidedC.length : null,
+        confAcc: accC.length, confDecided: decidedC.length,
+        spoken: accC.filter(c => c.past).sort((a, b) => a.date - b.date),
+        booked: accC.filter(c => !c.past).sort((a, b) => a.date - b.date),
+      };
+    });
+  }
+
+  function renderYears(subs) {
+    const rows = yearStats(subs);
+    const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+    const meter = (v, label) => v == null ? '—'
+      : `<span class="meter" role="img" aria-label="${label} ${pct(v)}"><i style="width:${Math.round(v * 100)}%"></i></span><span class="meter-val">${pct(v)}</span>`;
+    $('#yearTable').innerHTML = `<table><thead><tr>
+      <th scope="col">Year</th><th scope="col" class="num">Talks sent</th><th scope="col" class="num">Conferences applied</th>
+      <th scope="col">Conference acceptance</th><th scope="col">Talk acceptance</th><th scope="col">Spoken at</th></tr></thead><tbody>${
+      rows.map(r => `<tr>
+        <td><b>${r.year}</b></td>
+        <td class="num">${r.n}${r.pend ? `<div class="note">${r.pend} pending</div>` : ''}</td>
+        <td class="num">${r.applied}</td>
+        <td class="nowrap">${meter(r.confRate, 'Conference acceptance')}<div class="note">${r.confAcc} of ${r.confDecided} decided</div></td>
+        <td class="nowrap">${meter(r.talkRate, 'Talk acceptance')}<div class="note">${r.acc} of ${r.acc + r.den} decided</div></td>
+        <td><div class="chips">${r.spoken.map(c => `<span class="chip" title="${fmt(c.date)}">${esc(c.name)}</span>`).join('')}${
+          r.booked.map(c => `<span class="chip gold" title="Coming up ${fmt(c.date)}">${esc(c.name)} · upcoming</span>`).join('')}${
+          !r.spoken.length && !r.booked.length ? '<span class="note">None yet</span>' : ''}</div>
+          <div class="note">${r.spoken.length} spoken${r.booked.length ? `, ${r.booked.length} upcoming` : ''}</div></td>
+      </tr>`).join('')}</tbody></table>`;
+  }
 
   function renderPending(subs) {
     const rows = subs.filter(s => {
@@ -422,9 +500,11 @@
         if (last) { next = last; est = false; while (next < TODAY) { next = addYears(next, 1); est = true; } }
       }
       const st = c ? (c.section === 'retired' ? { state: 'closed', text: 'Retired' } : cfpStatus(c)) : { state: 'unknown', text: 'Not in guild list' };
+      const edition = c && c.section === 'retired' ? { subs: [], cls: 'none', label: '—' } : editionInfo(next, hist);
+      if (model.notApplied && edition.subs.length) continue;
       const months = hist.map(h => parseISO(h.submitted)).filter(Boolean).map(d => d.getMonth());
       rows.push({
-        key: k, name, url: c ? c.url : '', loc, next, est, st, travel: c ? c.travel : '', entry: c && c.entry,
+        key: k, name, url: c ? c.url : '', loc, next, est, st, edition, travel: c ? c.travel : '', entry: c && c.entry,
         n: hist.length, acc: hist.filter(h => h.status === 'Accepted').length,
         usual: months.length ? MON_LABEL[+mostCommon(months)] : '',
         auto: hist.length > 0 || !!(c && c.entry), star: followed.has(k),
@@ -438,6 +518,7 @@
       { key: 'loc', label: 'Location' },
       { key: 'next', label: 'Next edition', cls: 'nowrap', render: r => r.next ? fmt(r.next) + (r.est ? ' <span class="note">est.</span>' : '') : '—' },
       { key: 'st', label: 'CFP', sort: r => order[r.st.state] * 1000 + (r.st.closesIn ?? r.st.opensIn ?? 999), render: r => `<span class="cfp ${r.st.state}">${esc(r.st.text)}</span>` },
+      { key: 'edition', label: 'Next edition: me', sort: r => ({ none: 0, pend: 1, 'none-resp': 2, acc: 3, den: 4 })[r.edition.cls], render: r => editionPill(r.edition) },
       { key: 'travel', label: 'Travel' },
       { key: 'n', label: 'Submitted', num: true },
       { key: 'acc', label: 'Accepted', num: true },
@@ -721,6 +802,7 @@
     renderPending(subs);
     Object.assign(model, { confByKey, subsByKey, followed: new Set([...state.followFile.map(confKey), ...store.get('cf-follow', [])]) });
     renderFollowing(model);
+    renderYears(subs);
     renderQuarterChart(subs); renderTalkChart(talks); renderTalksTable(talks);
     fillSelect('#logStatus', 'All responses', [...new Set(subs.map(s => s.status))].sort());
     fillSelect('#logTalk', 'All talks', talks.map(t => t.talk));
@@ -888,6 +970,8 @@
       document.querySelectorAll('.seg button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
       model.view = b.dataset.view; renderFollowing(model);
     }));
+    $('#fNotApplied').addEventListener('change', e => { model.notApplied = e.target.checked; renderFollowing(model); });
+    $('#fApplied').addEventListener('change', () => renderRecs(state.d.recs));
     $('#followSearch').addEventListener('input', e => { model.query = e.target.value.trim().toLowerCase(); renderFollowing(model); });
     outcomeLegend();
     $('#talksTableBtn').addEventListener('click', e => {

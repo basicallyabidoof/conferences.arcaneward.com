@@ -23,6 +23,7 @@
         <a href="#apply">Apply next</a>
         <a href="#pending">Pending</a>
         <a href="#following">Following</a>
+        <a href="#years">By year</a>
         <a href="#talks">Talks</a>
         <a href="#log">Log</a>
       </nav>
@@ -46,12 +47,13 @@
       <div class="panel-head">
         <div>
           <h2>Apply next</h2>
-          <p class="hint">Open or soon-opening CFPs, ranked by deadline, travel support, distance from Chicago, and how I've done there before.</p>
+          <p class="hint">Open or soon-opening CFPs, ranked by deadline, travel support, distance from Chicago, and how I've done there before. Conferences I've already submitted to for this edition are hidden unless you include them.</p>
         </div>
         <div class="filters" role="group" aria-label="Recommendation filters">
           <label class="chk"><input type="checkbox" id="fTravel"> Travel help only</label>
           <label class="chk"><input type="checkbox" id="fMidwest"> Midwest only</label>
           <label class="chk"><input type="checkbox" id="fOpen"> Open now only</label>
+          <label class="chk"><input type="checkbox" id="fApplied"> Include ones I've applied to</label>
         </div>
       </div>
       <figure class="chart-card">
@@ -86,6 +88,7 @@
         </div>
         <div class="filters">
           <button type="button" class="mini-btn" data-track>+ Track a conference</button>
+          <label class="chk"><input type="checkbox" id="fNotApplied"> Not submitted yet</label>
           <div class="seg" role="radiogroup" aria-label="Show">
             <button type="button" data-view="following" class="on" role="radio" aria-checked="true">Following</button>
             <button type="button" data-view="all" role="radio" aria-checked="false">All known</button>
@@ -94,6 +97,16 @@
         </div>
       </div>
       <div id="followTable" class="table-wrap"></div>
+    </section>
+
+    <section id="years" class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Year by year</h2>
+          <p class="hint">Grouped by the year each conference takes place. Conference acceptance counts a conference as accepted if any talk got in; talk acceptance counts each talk separately. Pending and unanswered submissions aren't counted in either rate.</p>
+        </div>
+      </div>
+      <div id="yearTable" class="table-wrap"></div>
     </section>
 
     <section id="talks" class="panel">
